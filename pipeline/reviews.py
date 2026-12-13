@@ -1,11 +1,12 @@
 import json
 import sqlite3
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from .accounts import database_connection
 from .scam_detector.executor import LLMExecutor
 
 
@@ -42,22 +43,33 @@ def decision_event(decision: str, feedback: str) -> dict:
 
 
 class ReviewStore:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, owner_id: int):
         self.path = path
+        self.owner_id = owner_id
 
     @contextmanager
     def _connection(self):
-        with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.row_factory = sqlite3.Row
-            connection.execute("""
-                CREATE TABLE IF NOT EXISTS reviews (
-                    id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    snapshot TEXT NOT NULL,
-                    events TEXT NOT NULL,
-                    revision INTEGER NOT NULL
-                )
-            """)
+        with database_connection(self.path) as connection:
+            migrated = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'reviews_by_owner'"
+            ).fetchone()
+            if not migrated:
+                connection.execute("BEGIN IMMEDIATE")
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS reviews (
+                        id TEXT PRIMARY KEY,
+                        created_at TEXT NOT NULL,
+                        snapshot TEXT NOT NULL,
+                        events TEXT NOT NULL,
+                        revision INTEGER NOT NULL,
+                        owner_id INTEGER REFERENCES accounts(id)
+                    )
+                """)
+                columns = connection.execute("PRAGMA table_info(reviews)").fetchall()
+                if not any(column["name"] == "owner_id" for column in columns):
+                    # Existing shared rows have no known owner.
+                    connection.execute("ALTER TABLE reviews ADD COLUMN owner_id INTEGER REFERENCES accounts(id)")
+                connection.execute("CREATE INDEX IF NOT EXISTS reviews_by_owner ON reviews (owner_id, created_at)")
             yield connection
 
     def create(self, message: str, context: dict, assessment: dict, event: dict) -> Review:
@@ -72,8 +84,11 @@ class ReviewStore:
         snapshot = {"message": message, "context": context, "assessment": assessment}
         with self._connection() as connection:
             connection.execute(
-                "INSERT INTO reviews (id, created_at, snapshot, events, revision) VALUES (?, ?, ?, ?, 1)",
-                (review.id, review.created_at, json.dumps(snapshot), json.dumps(review.events)),
+                """
+                INSERT INTO reviews (id, created_at, snapshot, events, revision, owner_id)
+                VALUES (?, ?, ?, ?, 1, ?)
+                """,
+                (review.id, review.created_at, json.dumps(snapshot), json.dumps(review.events), self.owner_id),
             )
         return review
 
@@ -88,12 +103,17 @@ class ReviewStore:
 
     def get(self, review_id: str) -> Review | None:
         with self._connection() as connection:
-            row = connection.execute("SELECT * FROM reviews WHERE id = ?", (review_id,)).fetchone()
+            row = connection.execute(
+                "SELECT * FROM reviews WHERE id = ? AND owner_id = ?", (review_id, self.owner_id)
+            ).fetchone()
         return self._read(row) if row else None
 
     def list_reviews(self) -> list[Review]:
         with self._connection() as connection:
-            rows = connection.execute("SELECT * FROM reviews ORDER BY created_at DESC, rowid DESC").fetchall()
+            rows = connection.execute(
+                "SELECT * FROM reviews WHERE owner_id = ? ORDER BY created_at DESC, rowid DESC",
+                (self.owner_id,),
+            ).fetchall()
         return [self._read(row) for row in rows]
 
     def append(self, review: Review, event: dict) -> bool:
@@ -101,8 +121,8 @@ class ReviewStore:
         # Ignore stale submissions if another session updated or deleted this review.
         with self._connection() as connection:
             updated = connection.execute(
-                "UPDATE reviews SET events = ?, revision = ? WHERE id = ? AND revision = ?",
-                (json.dumps(events), len(events), review.id, len(review.events)),
+                "UPDATE reviews SET events = ?, revision = ? WHERE id = ? AND revision = ? AND owner_id = ?",
+                (json.dumps(events), len(events), review.id, len(review.events), self.owner_id),
             )
         if updated.rowcount == 1:
             review.events = events
@@ -112,7 +132,8 @@ class ReviewStore:
     def delete(self, review: Review) -> bool:
         with self._connection() as connection:
             deleted = connection.execute(
-                "DELETE FROM reviews WHERE id = ? AND revision = ?", (review.id, len(review.events))
+                "DELETE FROM reviews WHERE id = ? AND revision = ? AND owner_id = ?",
+                (review.id, len(review.events), self.owner_id),
             )
         return deleted.rowcount == 1
 

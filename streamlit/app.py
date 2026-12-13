@@ -1,6 +1,7 @@
 import sqlite3
 import sys
 from dataclasses import asdict
+from importlib.util import find_spec
 from pathlib import Path
 
 import pandas as pd
@@ -12,14 +13,98 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from config import LABEL_COLUMN, OUTPUTS_DIR, TEXT_COLUMNS
 from evaluate import calculate_metrics
 from llm.prompts import CHANNEL_GUIDANCE, MessageContext
+from pipeline.accounts import Account, AccountStore
 from pipeline.link_inspector import inspect_link
 from pipeline.reviews import DECISIONS, Review, ReviewStore, decision_event, discuss_review
 from pipeline.scam_detector.detector import ScamDetector
+from pipeline.social_auth import SOCIAL_PROVIDERS, configured_providers, social_identity
 from utils import get_logger
 
 
 logger = get_logger(__name__)
-review_store = ReviewStore(OUTPUTS_DIR / "reviews.sqlite3")
+database_path = OUTPUTS_DIR / "reviews.sqlite3"
+
+
+def sign_out():
+    st.session_state.clear()
+    if st.user.to_dict().get("is_logged_in"):
+        st.logout()
+
+
+def current_account(providers: dict[str, str], claims: dict) -> Account | None:
+    identity = social_identity(claims, providers)
+    cached = st.session_state.get("social_session")
+    if identity is not None:
+        key = (identity.issuer, identity.subject)
+        if cached and cached[0] == key:
+            return cached[1]
+        st.session_state.clear()
+        account = AccountStore(database_path).from_social_identity(*key, identity.display_name)
+        st.session_state.social_session = (key, account)
+        return account
+    if cached or (claims.get("is_logged_in") and "account" in st.session_state):
+        st.session_state.clear()
+    return st.session_state.get("account")
+
+
+def show_sign_in():
+    st.page_link(workspace_page, label="Back to ScamGuard", icon=":material/arrow_back:")
+    with st.container(border=True, key="card_account"):
+        st.header("Sign in")
+        if account is not None:
+            st.text(f"Signed in as {account.display_name or account.username}")
+            st.page_link(workspace_page, label="Open ScamGuard")
+            st.button("Sign out", on_click=sign_out)
+            return
+        if claims.get("is_logged_in"):
+            st.warning("This sign-in is expired or unavailable. Clear it to try again.")
+            st.button("Clear sign-in", on_click=sign_out)
+            return
+
+        st.caption("Sign in to save reviews, continue discussions, and see your decision history.")
+        provider_columns = st.columns(2)
+        auth_available = find_spec("authlib") is not None
+        for column, (provider, label) in zip(provider_columns, SOCIAL_PROVIDERS.items(), strict=True):
+            column.button(
+                f"Continue with {label}",
+                on_click=st.login,
+                args=(provider,),
+                disabled=provider not in providers or not auth_available,
+                use_container_width=True,
+            )
+        if len(providers) < len(SOCIAL_PROVIDERS) or not auth_available:
+            st.caption("Social sign-in is available once the provider credentials are configured.")
+        st.divider()
+        mode = st.radio("Account action", ("Sign in", "Create account"), horizontal=True)
+        creating = mode == "Create account"
+        with st.form(f"account_{mode}", border=False, clear_on_submit=True):
+            username = st.text_input("Username", max_chars=32)
+            password = st.text_input(
+                "Password", type="password", max_chars=128,
+                help="Use 15–128 characters." if creating else None,
+            )
+            repeated = st.text_input("Confirm password", type="password", max_chars=128) if creating else ""
+            submitted = st.form_submit_button(mode, type="primary")
+        if not submitted:
+            return
+        if creating and password != repeated:
+            st.warning("The passwords do not match.")
+            return
+        accounts = AccountStore(database_path)
+        try:
+            signed_in_account = accounts.create(username, password) if creating else accounts.sign_in(username, password)
+        except ValueError as exc:
+            st.warning(str(exc))
+            return
+        except sqlite3.Error:
+            logger.exception("Account storage is unavailable")
+            st.error("Account storage is unavailable. Please try again.")
+            return
+        if signed_in_account is None:
+            st.error("Sign-in failed. Check your credentials or wait a minute before retrying.")
+            return
+        st.session_state.account = signed_in_account
+        st.switch_page(workspace_page)
 
 
 def message_csv(key: str, require_labels: bool = False):
@@ -50,7 +135,7 @@ def message_csv(key: str, require_labels: bool = False):
     return data, text_column
 
 
-def show_single_message():
+def show_single_message(review_store: ReviewStore | None):
     inputs, assessment = st.columns([1.15, 1], gap="large")
     with inputs, st.container(border=True, key="card_message"):
         st.header("Analyze a message")
@@ -100,6 +185,11 @@ def show_single_message():
         context, message, result = scan
         show_assessment(result)
 
+    if review_store is None:
+        st.info("Sign in to save your decision and start a discussion.")
+        st.page_link(login_page, label="Open sign-in")
+        return
+
     review_id = st.session_state.get("single_review_id")
     review = review_store.get(review_id) if review_id else None
     if review is None:
@@ -111,10 +201,10 @@ def show_single_message():
                 return
             review = review_store.create(message, asdict(context), result, event)
             st.session_state.single_review_id = review.id
-            answer_review(review)
+            answer_review(review, review_store)
 
     with st.container(border=True, key="card_single_discussion"):
-        show_review_discussion(review, "single")
+        show_review_discussion(review, "single", review_store)
 
 
 def show_assessment(result: dict):
@@ -148,7 +238,7 @@ def review_decision_form(key: str, action: str, current_decision: str | None = N
     return None
 
 
-def answer_review(review: Review):
+def answer_review(review: Review, review_store: ReviewStore):
     try:
         with st.spinner("ScamGuard is reviewing your feedback…"):
             reply = discuss_review(review)
@@ -158,7 +248,7 @@ def answer_review(review: Review):
     review_store.append(review, {"type": "assistant", "text": reply})
 
 
-def show_review_discussion(review: Review, location: str):
+def show_review_discussion(review: Review, location: str, review_store: ReviewStore):
     key = f"{location}_{review.id}"
     st.subheader("Review discussion")
     model, human, comparison = st.columns(3)
@@ -176,13 +266,13 @@ def show_review_discussion(review: Review, location: str):
     if review.events[-1]["type"] != "assistant":
         st.info("Your input is saved. ScamGuard's reply is still pending.")
         if st.button("Retry reply", key=f"{key}_retry"):
-            answer_review(review)
+            answer_review(review, review_store)
             st.rerun()
     else:
         message = st.chat_input("Ask about the evidence or add context", key=f"{key}_chat")
         if message and message.strip():
             if review_store.append(review, {"type": "user", "text": message.strip()}):
-                answer_review(review)
+                answer_review(review, review_store)
             st.rerun()
 
     with st.expander("Revise your decision"):
@@ -191,13 +281,17 @@ def show_review_discussion(review: Review, location: str):
         )
     if event:
         if review_store.append(review, event):
-            answer_review(review)
+            answer_review(review, review_store)
         st.rerun()
 
 
-def show_review_history():
+def show_review_history(review_store: ReviewStore | None):
     st.header("Review history")
-    st.caption("Saved reviews are available to sessions on this app server.")
+    if review_store is None:
+        st.info("Sign in to see your review history.")
+        st.page_link(login_page, label="Open sign-in")
+        return
+
     reviews = review_store.list_reviews()
     if not reviews:
         st.html("""
@@ -219,12 +313,15 @@ def show_review_history():
     with library, st.container(border=True, key="card_saved_reviews"):
         st.subheader("Saved reviews")
         selected_decision = st.selectbox("Filter by your decision", ("All decisions", *DECISIONS))
+        sources = sorted({review.context["channel"] for review in reviews})
+        selected_source = st.selectbox("Filter by message source", ("All sources", *sources))
         filtered = {
             review.id: review for review in reviews
-            if selected_decision == "All decisions" or review.latest_decision["decision"] == selected_decision
+            if (selected_decision == "All decisions" or review.latest_decision["decision"] == selected_decision)
+            and (selected_source == "All sources" or review.context["channel"] == selected_source)
         }
         if not filtered:
-            st.info("No reviews match this decision.")
+            st.info("No reviews match these filters.")
             return
 
         labels = {}
@@ -253,7 +350,7 @@ def show_review_history():
                 st.rerun()
 
     with discussion, st.container(border=True, key="card_history_discussion"):
-        show_review_discussion(review, "history")
+        show_review_discussion(review, "history", review_store)
 
 
 def show_batch_scan():
@@ -415,36 +512,60 @@ def show_evaluation():
     )
 
 
+def show_workspace():
+    st.html("""
+        <header class="sg-hero">
+            <div class="sg-mark" aria-hidden="true"></div>
+            <div>
+                <h1>ScamGuard</h1>
+                <p>Check suspicious messages and links.</p>
+            </div>
+        </header>
+    """)
+    _, account_menu = st.columns([4, 1])
+    if account is None:
+        account_menu.page_link(login_page, label="Sign in", icon=":material/login:")
+    else:
+        account_menu.page_link(login_page, label="Account", icon=":material/account_circle:")
+
+    review_store = ReviewStore(database_path, account.id) if account else None
+    single, history, batch, links, evaluation = st.tabs(
+        ["Single Message", "Review History", "Batch Scan", "Link Inspector", "Dataset Evaluation"]
+    )
+    with single:
+        try:
+            show_single_message(review_store)
+        except sqlite3.Error:
+            logger.exception("Could not save or open the message review")
+            st.error("Review storage is unavailable. Check that the outputs directory is writable.")
+    with history:
+        try:
+            show_review_history(review_store)
+        except sqlite3.Error:
+            logger.exception("Could not load review history")
+            st.error("Review storage is unavailable. Check that the outputs directory is writable.")
+    with batch, st.container(border=True, key="card_batch"):
+        show_batch_scan()
+    with links:
+        show_link_inspector()
+    with evaluation, st.container(border=True, key="card_evaluation"):
+        show_evaluation()
+
+
 st.set_page_config(page_title="ScamGuard", layout="wide")
 st.html(Path(__file__).with_name("theme.css"))
-st.html("""
-    <header class="sg-hero">
-        <div class="sg-mark" aria-hidden="true"></div>
-        <div>
-            <h1>ScamGuard</h1>
-            <p>Check suspicious messages and links.</p>
-        </div>
-    </header>
-""")
-single, history, batch, links, evaluation = st.tabs(
-    ["Single Message", "Review History", "Batch Scan", "Link Inspector", "Dataset Evaluation"]
-)
+try:
+    providers = configured_providers(st.secrets.get("auth", {}))
+except FileNotFoundError:
+    providers = {}
+claims = st.user.to_dict()
+try:
+    account = current_account(providers, claims)
+except sqlite3.Error:
+    logger.exception("Could not load signed-in account")
+    st.error("Account storage is unavailable. Please try again.")
+    account = None
 
-with single:
-    try:
-        show_single_message()
-    except sqlite3.Error:
-        logger.exception("Could not save or open the message review")
-        st.error("Review storage is unavailable. Check that the outputs directory is writable.")
-with history:
-    try:
-        show_review_history()
-    except sqlite3.Error:
-        logger.exception("Could not load review history")
-        st.error("Review storage is unavailable. Check that the outputs directory is writable.")
-with batch, st.container(border=True, key="card_batch"):
-    show_batch_scan()
-with links:
-    show_link_inspector()
-with evaluation, st.container(border=True, key="card_evaluation"):
-    show_evaluation()
+workspace_page = st.Page(show_workspace, title="ScamGuard", default=True)
+login_page = st.Page(show_sign_in, title="Sign in", url_path="login")
+st.navigation([workspace_page, login_page], position="hidden").run()

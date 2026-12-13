@@ -34,12 +34,22 @@ Run `python main.py` to classify a message interactively. To evaluate prediction
 Run `python -m streamlit run streamlit/app.py` to open the web app.
 
 - **Single Message** analyzes pasted messages from WhatsApp, email, SMS, Telegram, Instagram, Facebook Messenger, Signal, or another source. Select the source to tailor the analysis. For email, paste the subject or body and optionally include the From and Reply-to addresses. Other sources accept an optional sender name, number, or handle. The scan sends the supplied fields to Gemini.
-- **Review History** opens saved human reviews. After a single-message scan, choose `Spam`, `Not Spam`, or `Not Sure` and optionally add your reasoning. ScamGuard starts a discussion using the original scan and your feedback. You can ask follow-up questions, revise your decision, filter saved reviews, or delete a review.
+- **Sign in** opens a dedicated page at `/login`. Use a local username and password, Google, or GitHub. Guests can still run scans and inspect links.
+- **Review History** opens your saved reviews and decision summary. Once signed in, run a single-message scan, choose `Spam`, `Not Spam`, or `Not Sure`, and optionally add your reasoning. ScamGuard starts a discussion using the original scan and your feedback. You can ask follow-up questions, revise your decision, filter by decision or message source, or delete a review.
 - **Batch Scan** accepts an unlabeled UTF-8 CSV with a `text`, `message_text`, or `message` column. Choose how many rows to scan, review the outcomes, and download a JSON report. The report includes blank or failed rows with their original record numbers, counting from 1 after the header.
 - **Link Inspector** checks a full HTTP or HTTPS address for signals such as an IP address, a known shortener, or user information before the hostname. The check works without a Gemini key or network requests. The destination remains unverified.
 - **Dataset Evaluation** compares predictions against the CSV's `label` column and shows accuracy, recall, and F1.
 
-Review history compares the latest human decision with the original model assessment. It counts a review as uncertain if either side is unsure. Earlier decisions and the conversation remain visible. Reviews persist across restarts in `outputs/reviews.sqlite3` and are shared across sessions on the same app server. Starting or continuing a discussion sends the review context to Gemini.
+Review history compares the latest human decision with the original model assessment. It counts a review as uncertain if either side is unsure. Earlier decisions and the conversation remain visible. Accounts and reviews persist across restarts in `outputs/reviews.sqlite3`. Each account can access only its own reviews through the app. Reviews saved before accounts were added stay in the database without an owner and are hidden from account histories. Starting or continuing a discussion sends the review context to Gemini.
+
+## Configure Google and GitHub sign-in
+
+Install the updated requirements and copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`. Generate a cookie secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and enter it in the private file. Restart ScamGuard after editing the file. Remove a provider's section to leave that option disabled.
+
+- **Google**. Create a Web application OAuth client in Google Auth Platform. Register `http://localhost:8501/oauth2callback` as an authorized redirect URI for local use and enter the Google client ID and secret under `[auth.google]`. [Streamlit's Google sign-in setup](https://docs.streamlit.io/develop/tutorials/authentication/google)
+- **GitHub**. Create an Auth0 Regular Web Application and enable its GitHub social connection. In GitHub, register an OAuth app with the callback URL provided by Auth0, then enter those GitHub credentials in the Auth0 connection. In the Auth0 application, allow the Streamlit callback and app logout URL, then enter the **Auth0 application's** client ID, secret, and tenant metadata URL under `[auth.github]`. [Auth0's GitHub connection setup](https://auth0.com/docs/authenticate/identity-providers/social-identity-providers/github)
+
+For a deployed app, use its HTTPS origin and callback in both the private secrets file and the provider settings. Local, Google, and GitHub identities have separate histories. Signing in again with the same provider account reopens its history.
 
 To use the detector from Python, run the following example.
 
@@ -73,6 +83,7 @@ PY
 | `llm/prompts.py` | Loads the prompt template and appends the input message after trimming surrounding whitespace. |
 | `llm/prompts/react.md` | Defines the analysis instructions, expected JSON fields, and warning signs for Gemini to consider. |
 | `pipeline/__init__.py` | Empty file that marks `pipeline` as a Python package. |
+| `pipeline/accounts.py` | Manages local sign-in and stores salted password hashes in SQLite. |
 | `pipeline/link_inspector.py` | Parses HTTP and HTTPS addresses locally and reports visible warning signs. |
 | `pipeline/reviews.py` | Stores review decisions and discussions in SQLite and builds the follow-up conversation prompt. |
 | `pipeline/scam_detector/__init__.py` | Empty file that marks `scam_detector` as a Python subpackage. |

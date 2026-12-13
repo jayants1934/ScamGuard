@@ -123,6 +123,11 @@
     border-radius: 16px;
 }
 
+.st-key-card_account {
+    max-width: 36rem;
+    margin-inline: auto;
+}
+
 [data-testid="stMetric"] {
     height: 100%;
     padding: .85rem 1rem;
