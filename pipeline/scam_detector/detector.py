@@ -1,4 +1,6 @@
 from typing import List, Dict, Any
+
+from llm.prompts import MessageContext
 from .builder import build_prompt
 from .executor import LLMExecutor
 from .parser import OutputParser
@@ -16,12 +18,12 @@ class ScamDetector:
         self.strategy = strategy
         logger.info(f"Initialized ScamDetector with strategy: {self.strategy}")
 
-    def detect(self, message: str) -> Dict[str, Any]:
+    def detect(self, message: str, *, context: MessageContext | None = None) -> Dict[str, Any]:
         """Runs scam detection on a single message."""
         logger.info(f"Starting detection for message length: {len(message)}")
         try:
             # The 3-step pipeline
-            prompt = build_prompt(message, self.strategy)
+            prompt = build_prompt(message, self.strategy, context=context)
             raw_response = self.executor.execute(prompt)
             parsed_result = self.parser.parse_llm_output(raw_response)
 

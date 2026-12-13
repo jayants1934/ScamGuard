@@ -15,7 +15,7 @@ ScamGuard is a Python prototype that uses Google Gemini to flag potentially dece
    | `intent` | Gemini's description of the message's apparent purpose. |
    | `risk_factors` | Warning signs such as urgency, impersonation, or requests for money. |
 
-The parser returns `Uncertain` when it cannot extract a usable JSON object. It passes parsed fields through without schema validation. Request failures propagate from `detect()`. In `detect_batch()`, the detector processes messages in order and records an `Uncertain` result with `processing_error` for individual messages that raise an exception.
+The parser returns `Uncertain` when it cannot extract a usable JSON object or recognize the label. It fills in missing explanations and intent and keeps string entries in the risk-factor list. Request failures propagate from `detect()`. In `detect_batch()`, the detector processes messages in order and records an `Uncertain` result with `processing_error` for individual messages that raise an exception.
 
 ## Setup and usage
 
@@ -30,6 +30,16 @@ python -m pip install -r requirements.txt
 Set `GEMINI_API_KEY` in your local `.env` file or shell environment. You can set `DEFAULT_MODEL` to a Gemini model available to your account. The fallback in `config.py` is `gemini-3.5-flash-lite`. Each live request sends the message text to Google Gemini.
 
 Run `python main.py` to classify a message interactively. To evaluate predictions against labeled messages, run `python evaluate.py test_scam_dataset.csv`. Both commands make live Gemini requests.
+
+Run `python -m streamlit run streamlit/app.py` to open the web app.
+
+- **Single Message** analyzes pasted messages from WhatsApp, email, SMS, Telegram, Instagram, Facebook Messenger, Signal, or another source. Select the source to tailor the analysis. For email, paste the subject or body and optionally include the From and Reply-to addresses. Other sources accept an optional sender name, number, or handle. The scan sends the supplied fields to Gemini.
+- **Review History** opens saved human reviews. After a single-message scan, choose `Spam`, `Not Spam`, or `Not Sure` and optionally add your reasoning. ScamGuard starts a discussion using the original scan and your feedback. You can ask follow-up questions, revise your decision, filter saved reviews, or delete a review.
+- **Batch Scan** accepts an unlabeled UTF-8 CSV with a `text`, `message_text`, or `message` column. Choose how many rows to scan, review the outcomes, and download a JSON report. The report includes blank or failed rows with their original record numbers, counting from 1 after the header.
+- **Link Inspector** checks a full HTTP or HTTPS address for signals such as an IP address, a known shortener, or user information before the hostname. The check works without a Gemini key or network requests. The destination remains unverified.
+- **Dataset Evaluation** compares predictions against the CSV's `label` column and shows accuracy, recall, and F1.
+
+Review history compares the latest human decision with the original model assessment. It counts a review as uncertain if either side is unsure. Earlier decisions and the conversation remain visible. Reviews persist across restarts in `outputs/reviews.sqlite3` and are shared across sessions on the same app server. Starting or continuing a discussion sends the review context to Gemini.
 
 To use the detector from Python, run the following example.
 
@@ -63,6 +73,8 @@ PY
 | `llm/prompts.py` | Loads the prompt template and appends the input message after trimming surrounding whitespace. |
 | `llm/prompts/react.md` | Defines the analysis instructions, expected JSON fields, and warning signs for Gemini to consider. |
 | `pipeline/__init__.py` | Empty file that marks `pipeline` as a Python package. |
+| `pipeline/link_inspector.py` | Parses HTTP and HTTPS addresses locally and reports visible warning signs. |
+| `pipeline/reviews.py` | Stores review decisions and discussions in SQLite and builds the follow-up conversation prompt. |
 | `pipeline/scam_detector/__init__.py` | Empty file that marks `scam_detector` as a Python subpackage. |
 | `pipeline/scam_detector/detector.py` | Exposes `ScamDetector` and coordinates prompt building, execution, and parsing for single messages and batches. |
 | `pipeline/scam_detector/builder.py` | Dispatches to the prompt generator for the supported `react` strategy and raises an error for other strategies. |
@@ -73,8 +85,8 @@ PY
 
 | Path | Purpose |
 | --- | --- |
-| `streamlit/` | Empty folder reserved for a Streamlit app. |
+| `streamlit/` | Web app for single messages, batch scans, link inspection, and labeled dataset evaluation. |
 | `logs/` | Empty directory configured for log files. The current logger sends messages to the console. |
-| `outputs/` | Empty directory configured for saved results. The detector returns results to the caller. |
+| `outputs/` | Holds the local review history database. |
 | `.venv/` | Local virtual environment containing interpreter links, activation scripts, and installed packages. |
 | `__pycache__/` | Generated Python bytecode caches found at the root and in the packages. |

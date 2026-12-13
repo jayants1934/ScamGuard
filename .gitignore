@@ -1,1 +1,2 @@
 .env
+/outputs/reviews.sqlite3*

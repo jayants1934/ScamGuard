@@ -29,19 +29,26 @@ class OutputParser:
         # Try to extract JSON using utils function
         parsed_json = extract_json_from_text(llm_output)
         
-        if parsed_json:
-            logger.info("Successfully parsed LLM output to JSON.")
-            # TODO: HW1 [Medium] - Unchecked output. This returns whatever JSON the model wrote: a missing "intent",
-            # or a label like "Probably scam", goes straight to the app and the metrics. One file in llm/ was written
-            # to check exactly this, but nothing calls it. Find it, and decide where it should be called. (Session 6: Pydantic)
-            return parsed_json
-        else:
+        if not parsed_json:
             logger.warning("No JSON found in LLM output.")
-            # Return fallback result
-            fallback_result = {
+            return {
                 "label": "Uncertain",
                 "reasoning": "Failed to parse response: No JSON found",
                 "intent": "Could not determine",
                 "risk_factors": []
             }
-            return fallback_result
+
+        label = parsed_json.get("label")
+        reasoning = parsed_json.get("reasoning")
+        intent = parsed_json.get("intent")
+        factors = parsed_json.get("risk_factors")
+        if not isinstance(factors, list):
+            factors = []
+        if label not in ("Scam", "Not Scam", "Uncertain"):
+            label = "Uncertain"
+        return {
+            "label": label,
+            "reasoning": reasoning if isinstance(reasoning, str) else "No explanation provided",
+            "intent": intent if isinstance(intent, str) else "Could not determine",
+            "risk_factors": [factor for factor in factors if isinstance(factor, str)],
+        }

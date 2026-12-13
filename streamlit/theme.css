@@ -1,0 +1,242 @@
+.stApp {
+    background: #f3f6fa;
+}
+
+[data-testid="stMainBlockContainer"] {
+    max-width: 1256px;
+    padding-top: 3.25rem;
+    padding-bottom: 4rem;
+}
+
+[data-testid="stHeader"] {
+    background: #f3f6fa;
+}
+
+.sg-hero {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    overflow: hidden;
+    min-height: 154px;
+    margin-bottom: .35rem;
+    padding: 1.65rem 2.15rem;
+    border-radius: 22px;
+    color: #fff;
+    background: radial-gradient(ellipse at 94% 15%, #1c5862 0, transparent 65%),
+        linear-gradient(110deg, #14253f, #163641);
+}
+
+.sg-hero::after {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background-image: linear-gradient(#ffffff17 1px, transparent 1px),
+        linear-gradient(90deg, #ffffff17 1px, transparent 1px);
+    background-size: 24px 24px;
+    mask-image: linear-gradient(90deg, transparent 54%, #000);
+    content: "";
+}
+
+.sg-hero h1 {
+    margin: 0;
+    padding: 0;
+    color: inherit;
+    font-size: clamp(2rem, 4vw, 3.15rem);
+    line-height: 1.05;
+    letter-spacing: -.06em;
+}
+
+.sg-hero p {
+    margin: .65rem 0 0;
+    color: #d1e3e8;
+    font-size: 1.02rem;
+}
+
+.sg-mark {
+    position: relative;
+    flex: 0 0 62px;
+    height: 62px;
+    border: 1px solid #6bd3bd68;
+    border-radius: 18px;
+    background: #6bd3bd1c;
+}
+
+.sg-mark::before {
+    position: absolute;
+    inset: 13px 14px 11px;
+    background: #8be3ce;
+    clip-path: polygon(50% 0, 97% 17%, 89% 66%, 70% 87%, 50% 100%, 30% 87%, 11% 66%, 3% 17%);
+    content: "";
+}
+
+.sg-mark::after {
+    position: absolute;
+    top: 25px;
+    left: 24px;
+    width: 13px;
+    height: 8px;
+    transform: rotate(-45deg);
+    border-bottom: 2px solid #183640;
+    border-left: 2px solid #183640;
+    content: "";
+}
+
+[data-testid="stTabs"] [role="tablist"] {
+    gap: .35rem;
+    padding: .4rem;
+    border: 1px solid #dce4ed;
+    border-radius: 14px;
+    background: #fff;
+}
+
+[data-testid="stTabs"] [role="tab"] {
+    min-height: 40px;
+    padding: 0 .85rem;
+    border-radius: 9px;
+    color: #4b5c71;
+    white-space: nowrap;
+}
+
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+    background: #e2f3ed;
+    color: #095d50;
+}
+
+[data-testid="stTabs"] [role="tab"] p {
+    font-weight: 650;
+}
+
+[data-testid="stTabs"] [data-baseweb="tab-highlight"],
+[data-testid="stTabs"] [data-baseweb="tab-border"] {
+    display: none;
+}
+
+[data-testid="stTabs"] [role="tabpanel"] {
+    padding-top: 1.15rem;
+}
+
+[class*="st-key-card_"] {
+    background: #fff;
+    border-color: #dce4ed;
+    border-radius: 16px;
+}
+
+[data-testid="stMetric"] {
+    height: 100%;
+    padding: .85rem 1rem;
+    border: 1px solid #dce4ed;
+    border-radius: 12px;
+    background: #fff;
+}
+
+[data-testid="stMetricLabel"] {
+    color: #4b5c71;
+}
+
+[data-testid="stMetricValue"] {
+    color: #16263e;
+    font-size: clamp(1.2rem, 2vw, 1.8rem);
+}
+
+[data-testid="stForm"] {
+    padding: 0;
+    border: none;
+}
+
+[data-testid="stTextInput"] input,
+[data-testid="stTextArea"] textarea,
+[data-testid="stSelectbox"] [data-baseweb="select"] > div {
+    background: #f6f8fb;
+}
+
+[data-testid="stText"] {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+[data-testid="stChatMessage"] {
+    border: 1px solid #e3e9f0;
+    border-radius: 13px;
+    background: #f6f8fb;
+}
+
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {
+    border-color: #d8ebe5;
+    background: #eff8f5;
+}
+
+.sg-empty {
+    display: grid;
+    min-height: 268px;
+    align-content: center;
+    justify-items: center;
+    padding: 1.25rem;
+    border: 1px dashed #c8d5e2;
+    border-radius: 12px;
+    background: #f6f8fb;
+    color: #36506a;
+    text-align: center;
+}
+
+.sg-empty strong {
+    display: block;
+    color: #253951;
+    font-size: 1.03rem;
+}
+
+.sg-empty p {
+    max-width: 23rem;
+    margin: .35rem 0 0;
+    font-size: .92rem;
+}
+
+.sg-empty-icon {
+    display: grid;
+    width: 2.4rem;
+    height: 2.4rem;
+    place-items: center;
+    margin-bottom: .8rem;
+    border-radius: 11px;
+    background: #e1f1ec;
+    color: #0b6658;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+
+@media (max-width: 640px) {
+    [data-testid="stMainBlockContainer"] {
+        padding-top: 2.7rem;
+    }
+
+    .sg-hero {
+        min-height: 134px;
+        gap: 1rem;
+        padding: 1.2rem;
+        border-radius: 16px;
+    }
+
+    .sg-mark {
+        flex-basis: 50px;
+        height: 50px;
+        border-radius: 14px;
+    }
+
+    .sg-mark::before {
+        inset: 10px 11px 8px;
+    }
+
+    .sg-mark::after {
+        top: 20px;
+        left: 18px;
+    }
+
+    [data-testid="stTabs"] [role="tab"] {
+        padding: 0 .65rem;
+    }
+
+    .sg-empty {
+        min-height: 185px;
+    }
+}
