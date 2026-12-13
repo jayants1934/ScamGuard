@@ -1,6 +1,6 @@
-# scamGuard
+# ScamGuard
 
-scamGuard is a Python prototype that uses Google Gemini to flag potentially deceptive text messages. Give it one message or a list of messages. The detector sends each message to Gemini with instructions to classify it as `Scam`, `Not Scam`, or `Uncertain` and explain which warning signs it found.
+ScamGuard is a Python prototype that uses Google Gemini to flag potentially deceptive text messages. Give it one message or a list of messages. The detector sends each message to Gemini with instructions to classify it as `Scam`, `Not Scam`, or `Uncertain` and explain which warning signs it found.
 
 ## How detection works
 
@@ -19,7 +19,7 @@ The parser returns `Uncertain` when it cannot extract a usable JSON object. It p
 
 ## Setup and usage
 
-Run these commands from the project folder. The requirements specify Python 3.13. The existing `.venv/` in this checkout uses Python 3.15, so these commands use a separate environment.
+Run these commands from the project folder. The requirements specify Python 3.13.
 
 ```bash
 python3.13 -m venv .venv313
@@ -28,6 +28,10 @@ python -m pip install -r requirements.txt
 ```
 
 Set `GEMINI_API_KEY` in your local `.env` file or shell environment. You can set `DEFAULT_MODEL` to a Gemini model available to your account. The fallback in `config.py` is `gemini-3.5-flash-lite`. Each live request sends the message text to Google Gemini.
+
+Run `python main.py` to classify a message interactively. To evaluate predictions against labeled messages, run `python evaluate.py test_scam_dataset.csv`. Both commands make live Gemini requests.
+
+To use the detector from Python, run the following example.
 
 ```bash
 python - <<'PY'
@@ -46,12 +50,14 @@ PY
 | File | Purpose |
 | --- | --- |
 | `README.md` | Explains the project, setup, and file layout. |
-| `main.py` | Empty entry-point placeholder. Use the Python import above to run detection. |
+| `main.py` | Prompts for one message in the terminal and prints the detection result. |
+| `evaluate.py` | Reads labeled messages from a CSV, runs batch detection, and reports accuracy, recall, and F1 scores. |
 | `config.py` | Loads `.env`, defines model and retry settings, configures dataset paths and column names, and creates the `logs/` and `outputs/` directories when imported. Its `get_dataset_path()` helper looks for a file at the supplied path and then relative to the project root. |
 | `utils.py` | Provides shared helpers for logging, reading prompt files, and extracting JSON from model responses. |
 | `requirements.txt` | Pins the dependencies, including the Gemini SDK, python-dotenv, pandas, Pydantic, Streamlit, and tqdm. |
 | `.env` | Holds local environment settings. Detection reads `GEMINI_API_KEY` and the optional `DEFAULT_MODEL`. |
 | `dataset.csv` | Contains 1,000 labeled messages, evenly split between `Scam` and `Not Scam`. Its columns are `message_text`, `label`, `intent_type`, and `flag_reason`. The CSV can supply inputs and reference labels for evaluation. The detector takes message strings directly. |
+| `test_scam_dataset.csv` | Contains eight labeled examples for evaluating the detector. Its columns are `text` and `label`. |
 | `llm/__init__.py` | Empty file that marks `llm` as a Python package. |
 | `llm/client.py` | Instantiates the Gemini client, makes text-generation requests, and retries failures with exponential backoff. |
 | `llm/prompts.py` | Loads the prompt template and appends the input message after trimming surrounding whitespace. |
@@ -63,7 +69,7 @@ PY
 | `pipeline/scam_detector/executor.py` | Connects the detector to `LLMClient` and logs the request and response lengths. |
 | `pipeline/scam_detector/parser.py` | Converts the text response to a dictionary and supplies an `Uncertain` fallback when JSON extraction fails. |
 
-## Other folders and referenced files
+## Other folders
 
 | Path | Purpose |
 | --- | --- |
@@ -72,5 +78,3 @@ PY
 | `outputs/` | Empty directory configured for saved results. The detector returns results to the caller. |
 | `.venv/` | Local virtual environment containing interpreter links, activation scripts, and installed packages. |
 | `__pycache__/` | Generated Python bytecode caches found at the root and in the packages. |
-
-Source comments refer to coursework involving `test_scam_dataset.csv`, `evaluate.py`, and additional prompt strategies. The supplied checkout includes `dataset.csv` and the ReAct prompt, with evaluation and a Streamlit interface left as future work.
